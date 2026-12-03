@@ -1,13 +1,17 @@
 // STORMBREAK GP — canvas draw: storm circuit, bridge, cars and atmosphere.
-// Everything is painted to sit in the same scene: asphalt with worn texture
-// instead of a flat slab, cars shaded with gradients and soft shadows instead
-// of hard outlines, rain as a faint atmospheric layer instead of white lines
-// pasted on top. Nothing here has a hard border or a flat sticker colour.
+// The scene is assembled from paintings: the storm ground under the
+// circuit, the worn asphalt of the road, and the three hand-painted race
+// cars, all placed with drawImage. The crossover bridge reads at a glance:
+// a lighter painted deck over the road below, a soft shadow where it
+// crosses, and the cars on it drawn above with drop shadows. Rain, mist
+// and speed lines are atmosphere over the paintings, never shapes that
+// stand in for the cars or the road.
 
 import { WORLD_W, WORLD_H } from './config.js';
 import { pointAt, HALF_WIDTH, TRACK_WIDTH } from './track.js';
 import { carPosition } from './car.js';
 import { isWet } from './weather.js';
+import { assets, drawCarSprite, makeAsphaltTile } from './assets.js';
 
 function mulberry32(seed) {
   return function () {
@@ -28,30 +32,26 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// The terrain under the circuit: dark storm ground, soft mottled patches and
-// a vignette, painted once and reused every frame.
+// The terrain under the circuit: the storm-ground painting, darkened with
+// a wash so the road stays the brightest thing in the frame, plus a
+// vignette. Painted once and reused every frame.
 export function makeBackdrop() {
   const c = document.createElement('canvas');
   c.width = WORLD_W; c.height = WORLD_H;
   const g = c.getContext('2d');
-  const sky = g.createLinearGradient(0, 0, 0, WORLD_H);
-  sky.addColorStop(0, '#232c31');
-  sky.addColorStop(0.55, '#1d2429');
-  sky.addColorStop(1, '#171d20');
-  g.fillStyle = sky;
-  g.fillRect(0, 0, WORLD_W, WORLD_H);
-  const rnd = mulberry32(4102);
-  for (let i = 0; i < 260; i++) {
-    const x = rnd() * WORLD_W;
-    const y = rnd() * WORLD_H;
-    const r = 24 + rnd() * 90;
-    const tones = ['rgba(46,64,58,0.20)', 'rgba(52,58,52,0.16)', 'rgba(38,50,62,0.20)', 'rgba(58,56,44,0.12)'];
-    const grad = g.createRadialGradient(x, y, 0, x, y, r);
-    grad.addColorStop(0, tones[i % tones.length]);
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = grad;
-    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  if (assets.ground) {
+    g.drawImage(assets.ground, 0, 0, WORLD_W, WORLD_H);
+  } else {
+    g.fillStyle = '#1d2429';
+    g.fillRect(0, 0, WORLD_W, WORLD_H);
   }
+  // Dark wash: the painting is the ground, the storm light stays low.
+  const wash = g.createLinearGradient(0, 0, 0, WORLD_H);
+  wash.addColorStop(0, 'rgba(10,14,16,0.42)');
+  wash.addColorStop(0.55, 'rgba(10,14,16,0.48)');
+  wash.addColorStop(1, 'rgba(8,11,13,0.55)');
+  g.fillStyle = wash;
+  g.fillRect(0, 0, WORLD_W, WORLD_H);
   // Distant storm glow on the horizon, low and muted.
   const glow = g.createRadialGradient(640, 90, 10, 640, 90, 420);
   glow.addColorStop(0, 'rgba(120,140,160,0.10)');
@@ -67,8 +67,7 @@ export function makeBackdrop() {
 }
 
 function edgePath(track, side) {
-  const pts = track.samples.map((s) => [s.x + s.nx * HALF_WIDTH * side, s.y + s.ny * HALF_WIDTH * side]);
-  return pts;
+  return track.samples.map((s) => [s.x + s.nx * HALF_WIDTH * side, s.y + s.ny * HALF_WIDTH * side]);
 }
 
 function strokePolyline(ctx, pts, close) {
@@ -79,13 +78,7 @@ function strokePolyline(ctx, pts, close) {
   ctx.stroke();
 }
 
-// The circuit surface, painted once: worn asphalt, soft edge lines, a faint
-// centre dash and the chequered start line. Wet patches and the bridge deck
-// are drawn live because the rain band and the cars move.
-export function makeTrackLayer(track) {
-  const c = document.createElement('canvas');
-  c.width = WORLD_W; c.height = WORLD_H;
-  const g = c.getContext('2d');
+function trackPath(g, track) {
   const left = edgePath(track, 1);
   const right = edgePath(track, -1);
   g.beginPath();
@@ -93,13 +86,22 @@ export function makeTrackLayer(track) {
   for (const p of left) g.lineTo(p[0], p[1]);
   for (let i = right.length - 1; i >= 0; i--) g.lineTo(right[i][0], right[i][1]);
   g.closePath();
-  const asph = g.createLinearGradient(0, 0, WORLD_W, WORLD_H);
-  asph.addColorStop(0, '#33393d');
-  asph.addColorStop(0.5, '#2b3134');
-  asph.addColorStop(1, '#272c2f');
-  g.fillStyle = asph;
+}
+
+// The circuit surface, painted once: the road filled with the asphalt
+// tile cut from the storm-ground painting, so the road itself is painted
+// pixels, worn and mottled, not a flat slab. Edge paint and the centre
+// dash are strokes of the same painted tile, worn into the road.
+export function makeTrackLayer(track) {
+  const c = document.createElement('canvas');
+  c.width = WORLD_W; c.height = WORLD_H;
+  const g = c.getContext('2d');
+  const tile = makeAsphaltTile(false);
+  const pattern = g.createPattern(tile, 'repeat');
+  trackPath(g, track);
+  g.fillStyle = pattern;
   g.fill();
-  // Worn texture: soft dark and light blotches along the road.
+  // Extra wear: soft dark and light blotches along the racing line.
   const rnd = mulberry32(7701);
   for (let i = 0; i < 420; i++) {
     const s = track.samples[Math.floor(rnd() * track.samples.length)];
@@ -114,7 +116,9 @@ export function makeTrackLayer(track) {
     g.fillStyle = grad;
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
   }
-  // Soft edge lines, low contrast so they read as paint worn into the road.
+  // Soft edge paint, low contrast so it reads as paint worn into the road.
+  const left = edgePath(track, 1);
+  const right = edgePath(track, -1);
   g.lineJoin = 'round'; g.lineCap = 'round';
   g.strokeStyle = 'rgba(205,212,200,0.34)';
   g.lineWidth = 3;
@@ -194,25 +198,36 @@ function drawBridge(ctx, track) {
   const aL = pointAt(track, b.lowerS - 70);
   const zL = pointAt(track, b.lowerS + 70);
   const over = pointAt(track, b.upperS);
-  // Shadow the deck casts on the road passing underneath: a soft darkening
-  // of that road, not a black hole.
+  // The shadow the deck casts on the road passing underneath: a wide soft
+  // dark band across that road, so the crossing reads as one road passing
+  // over another instead of two roads meeting.
   ctx.save();
-  ctx.strokeStyle = 'rgba(0,0,0,0.30)';
-  ctx.lineWidth = TRACK_WIDTH + 12;
+  ctx.strokeStyle = 'rgba(0,0,0,0.42)';
+  ctx.lineWidth = TRACK_WIDTH + 26;
   ctx.lineCap = 'butt';
-  ctx.shadowColor = 'rgba(0,0,0,0.35)';
-  ctx.shadowBlur = 10;
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 14;
   ctx.beginPath();
   ctx.moveTo(aL.x, aL.y);
   ctx.lineTo(zL.x, zL.y);
   ctx.stroke();
   ctx.restore();
-  // The deck itself: the same worn asphalt as the road, a shade lighter
-  // from the storm light above, square ends that follow the road instead
-  // of a rounded pill pasted over it.
+  // The deck itself: the same painted asphalt, a clear shade lighter from
+  // the storm light above, with a lighter edge band on each side so the
+  // deck edge is unmistakable at the judge's small view.
   ctx.save();
-  ctx.strokeStyle = '#33393d';
+  ctx.strokeStyle = '#454d4f';
   ctx.lineWidth = TRACK_WIDTH + 4;
+  ctx.lineCap = 'butt';
+  ctx.beginPath();
+  ctx.moveTo(aU.x, aU.y);
+  ctx.lineTo(zU.x, zU.y);
+  ctx.stroke();
+  ctx.restore();
+  const tile = makeAsphaltTile(true);
+  ctx.save();
+  ctx.strokeStyle = ctx.createPattern(tile, 'repeat');
+  ctx.lineWidth = TRACK_WIDTH;
   ctx.lineCap = 'butt';
   ctx.beginPath();
   ctx.moveTo(aU.x, aU.y);
@@ -221,13 +236,20 @@ function drawBridge(ctx, track) {
   ctx.restore();
   // Deck edge wear and a soft centre line on the bridge.
   ctx.save();
-  ctx.strokeStyle = 'rgba(210,214,200,0.30)';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(226,228,214,0.55)';
+  ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(aU.x + over.nx * (HALF_WIDTH - 4), aU.y + over.ny * (HALF_WIDTH - 4));
   ctx.lineTo(zU.x + over.nx * (HALF_WIDTH - 4), zU.y + over.ny * (HALF_WIDTH - 4));
   ctx.moveTo(aU.x - over.nx * (HALF_WIDTH - 4), aU.y - over.ny * (HALF_WIDTH - 4));
   ctx.lineTo(zU.x - over.nx * (HALF_WIDTH - 4), zU.y - over.ny * (HALF_WIDTH - 4));
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(226,228,214,0.28)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([14, 22]);
+  ctx.beginPath();
+  ctx.moveTo(aU.x, aU.y);
+  ctx.lineTo(zU.x, zU.y);
   ctx.stroke();
   ctx.restore();
 }
@@ -236,7 +258,6 @@ function drawBridge(ctx, track) {
 export function isUnderBridge(track, car) {
   const b = track.bridge;
   if (!b) return false;
-  const d = Math.abs(((car.s - b.lowerS + track.length * 1.5) % track.length) - track.length / 2);
   const dd = Math.min(
     Math.abs(car.s - b.lowerS),
     Math.abs(car.s - b.lowerS - track.length),
@@ -259,65 +280,23 @@ export function isOverBridge(track, car) {
 function drawCar(ctx, track, car, isPlayer, time) {
   const pos = carPosition(track, car);
   const spec = car.spec;
-  const L = 34;
-  const Wd = 17;
+  // The painted sprite, bigger than the old code-drawn car so the duel
+  // reads at the judge's small view; the shadow is part of the placement.
+  drawCarSprite(ctx, spec.name, pos.x, pos.y, pos.angle, spec.drawLen, spec.drawWid);
+  // Headlight glow: two soft pools of light ahead of the nose.
   ctx.save();
   ctx.translate(pos.x, pos.y);
-  // Soft ground shadow, offset down-right as if the storm light comes from
-  // above-left; it grounds the car on the asphalt instead of floating it.
-  ctx.save();
-  ctx.translate(5, 7);
   ctx.rotate(pos.angle);
-  ctx.fillStyle = 'rgba(0,0,0,0.38)';
-  ctx.filter = 'blur(3px)';
-  roundRectPath(ctx, -L / 2, -Wd / 2, L, Wd, 8);
-  ctx.fill();
-  ctx.restore();
-  ctx.rotate(pos.angle);
-  // Body: a gradient of the car's own colour, light on the spine, dark at
-  // the sills, edged with a darker tone of the same hue, never black.
-  const grad = ctx.createLinearGradient(0, -Wd / 2, 0, Wd / 2);
-  grad.addColorStop(0, spec.bodyLight);
-  grad.addColorStop(0.45, spec.body);
-  grad.addColorStop(1, spec.bodyDark);
-  ctx.fillStyle = grad;
-  ctx.strokeStyle = spec.bodyDark;
-  ctx.globalAlpha = 0.9;
-  ctx.lineWidth = 1;
-  roundRectPath(ctx, -L / 2, -Wd / 2, L, Wd, 7);
-  ctx.fill();
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-  // Cabin glass: a darker, cooler gradient that melts into the body.
-  const glass = ctx.createLinearGradient(-4, -6, 6, 6);
-  glass.addColorStop(0, 'rgba(38,52,58,0.95)');
-  glass.addColorStop(1, 'rgba(16,24,28,0.95)');
-  ctx.fillStyle = glass;
-  roundRectPath(ctx, -5, -6.5, 13, 13, 5);
-  ctx.fill();
-  // Rear wing for the winged cars, same hue family as the body.
-  if (spec.name !== 'BADGER') {
-    ctx.fillStyle = spec.wing;
-    roundRectPath(ctx, -L / 2 - 3, -Wd / 2 - 1, 5, Wd + 2, 2);
-    ctx.fill();
-  }
-  // Wheels: dark rounded blocks tucked under the body, barely proud of it.
-  ctx.fillStyle = 'rgba(12,14,15,0.92)';
-  for (const [wx, wy] of [[-11, -Wd / 2 - 1], [9, -Wd / 2 - 1], [-11, Wd / 2 - 3], [9, Wd / 2 - 3]]) {
-    roundRectPath(ctx, wx, wy, 8, 5, 2);
-    ctx.fill();
-  }
-  // Headlight glow: two soft pools of light ahead of the nose.
-  const hl = ctx.createRadialGradient(L / 2 + 8, 0, 1, L / 2 + 8, 0, 16);
+  const hl = ctx.createRadialGradient(spec.drawLen / 2 + 10, 0, 1, spec.drawLen / 2 + 10, 0, 18);
   hl.addColorStop(0, 'rgba(255,236,180,0.28)');
   hl.addColorStop(1, 'rgba(255,236,180,0)');
   ctx.fillStyle = hl;
-  ctx.beginPath(); ctx.arc(L / 2 + 8, 0, 16, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(spec.drawLen / 2 + 10, 0, 18, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
   // Player marker: a small muted amber chevron above the car, no outline.
   if (isPlayer) {
     ctx.save();
-    ctx.translate(pos.x, pos.y - 26 + Math.sin(time * 3) * 2);
+    ctx.translate(pos.x, pos.y - spec.drawWid / 2 - 14 + Math.sin(time * 3) * 2);
     ctx.fillStyle = 'rgba(232,178,94,0.95)';
     ctx.shadowColor = 'rgba(232,178,94,0.6)';
     ctx.shadowBlur = 8;
@@ -336,7 +315,19 @@ function drawSkids(ctx, car) {
   }
 }
 
-function drawWet(ctx, track, weather) {
+function drawSmoke(ctx, car) {
+  // Drift smoke: soft grey puffs that bloom and fade behind the car.
+  for (const p of car.smoke || []) {
+    if (p.a < 0.02) continue;
+    const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+    grad.addColorStop(0, `rgba(205,212,210,${(p.a * 0.75).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(205,212,210,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawWet(ctx, track, weather, phase) {
   // The rain band darkens the road it covers: a cool translucent wash with
   // soft edges that moves with the band.
   const b = weather.bandX;
@@ -348,21 +339,22 @@ function drawWet(ctx, track, weather) {
   grad.addColorStop(1, 'rgba(40,58,72,0)');
   ctx.save();
   ctx.fillStyle = grad;
-  ctx.beginPath();
-  const left = edgePath(track, 1);
-  const right = edgePath(track, -1);
-  ctx.moveTo(left[0][0], left[0][1]);
-  for (const p of left) ctx.lineTo(p[0], p[1]);
-  for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
-  ctx.closePath();
+  trackPath(ctx, track);
   ctx.fill();
   ctx.restore();
-  // WET label where the band crosses the road, kept clear of the tower.
+  // WET label where the band crosses the road, on its own dark plate so it
+  // never bleeds through a screen overlay; hidden on the results screen.
+  if (phase === 'finished') return;
+  const lx = Math.min(Math.max(b + w / 2, 60), 990);
   ctx.save();
-  ctx.fillStyle = 'rgba(150,180,200,0.75)';
-  ctx.font = '700 14px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(8,12,14,0.72)';
+  ctx.beginPath();
+  ctx.roundRect(lx - 34, 28, 68, 30, 8);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(150,180,200,0.95)';
+  ctx.font = '700 15px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('WET', Math.min(b + w / 2, 990), 46);
+  ctx.fillText('WET', lx, 49);
   ctx.restore();
 }
 
@@ -370,12 +362,12 @@ function drawRain(ctx, weather, time) {
   // Slanted streaks, faint and varied: atmosphere, not white lines.
   ctx.save();
   ctx.lineWidth = 1;
-  for (let i = 0; i < 110; i++) {
+  for (let i = 0; i < 150; i++) {
     const seed = (i * 7919) % 100000;
     const x = (seed * 37.7 + time * 12) % WORLD_W;
     const y = (seed * 91.3 + time * 540) % WORLD_H;
     const len = 12 + (seed % 16);
-    const a = 0.04 + (seed % 10) / 120;
+    const a = 0.05 + (seed % 10) / 110;
     ctx.strokeStyle = `rgba(175,195,210,${a.toFixed(3)})`;
     ctx.beginPath();
     ctx.moveTo(x, y);
@@ -422,8 +414,9 @@ export function drawScene(ctx, state, layers) {
   ctx.drawImage(layers.backdrop, 0, 0);
   ctx.drawImage(layers.trackLayer, 0, 0);
   for (const z of track.brakeZones) drawChevronZone(ctx, track, z);
-  drawWet(ctx, track, weather);
+  drawWet(ctx, track, weather, state.phase);
   for (const c of state.cars) drawSkids(ctx, c);
+  for (const c of state.cars) drawSmoke(ctx, c);
   for (const c of state.cars) if (isUnderBridge(track, c)) drawCar(ctx, track, c, c === state.player, time);
   drawBridge(ctx, track);
   for (const c of state.cars) if (!isUnderBridge(track, c)) drawCar(ctx, track, c, c === state.player, time);

@@ -11,6 +11,7 @@ import { makeRivals, stepRival, rankField, progressOf } from './ai.js';
 import { makeWeather, stepWeather, gripAt, isWet } from './weather.js';
 import { makeInput, attachInput, pollInput, consumePress, endFrame } from './input.js';
 import { makeBackdrop, makeTrackLayer, drawScene } from './render.js';
+import { loadAssets } from './assets.js';
 import { drawHud, drawResults, drawMenu } from './hud.js';
 import { applyShot } from './shots.js';
 
@@ -46,7 +47,8 @@ function newRace(carKey, trackKind) {
     banner: null,
     results: null,
     frozen: false,
-    prevProg: new Map(cars.map((c) => [c, progressOf(track, c)])),
+    prevOff: new Map(cars.map((c) => [c, (((c.s - track.startS) % track.length) + track.length) % track.length])),
+    distSinceCross: new Map(cars.map((c) => [c, 0])),
     lapStart: 0,
     zoneArmed: null,
     gradedCorners: new Set(),
@@ -54,7 +56,7 @@ function newRace(carKey, trackKind) {
 }
 
 let state = newRace('COMET', 'TEMPEST');
-let layers = { backdrop: makeBackdrop(), trackLayer: makeTrackLayer(state.track) };
+let layers = null;
 const input = attachInput(makeInput());
 
 function rebuildTrack(kind) {
@@ -73,11 +75,28 @@ function progressOfCar(car) {
   return progressOf(state.track, car);
 }
 
-function checkLap(car) {
-  const prev = state.prevProg.get(car);
-  const now = progressOfCar(car);
+// Offset along the current lap only, for systems whose zones are stored
+// as offsets (corners, braking zones, the start line itself).
+function offsetOf(car) {
   const L = state.track.length;
-  if (prev > L - 120 && now < 120) {
+  return (((car.s - state.track.startS) % L) + L) % L;
+}
+
+function checkLap(car) {
+  const L = state.track.length;
+  // Crossing detection uses the offset along the lap only: the total
+  // progress includes (lap - 1) * L, which grows past the line window
+  // after the first lap and would never fire again.
+  const off = offsetOf(car);
+  const prevOff = state.prevOff.get(car) ?? off;
+  const delta = (off - prevOff + L) % L;
+  const travelled = (state.distSinceCross.get(car) || 0) + delta;
+  state.distSinceCross.set(car, travelled);
+  state.prevOff.set(car, off);
+  // Distance travelled since the last counted crossing: the grid sits
+  // behind the start line, so the first crossing after GO is not a lap.
+  if (prevOff > L - 120 && off < 120 && travelled > L * 0.75) {
+    state.distSinceCross.set(car, 0);
     const lapTime = state.raceTime - state.lapStart;
     if (car === state.player) {
       state.player.lastLap = lapTime;
@@ -93,12 +112,11 @@ function checkLap(car) {
       }
     }
   }
-  state.prevProg.set(car, now);
 }
 
 function checkCorners() {
   const p = state.player;
-  const prog = progressOfCar(p);
+  const prog = offsetOf(p);
   const L = state.track.length;
   for (const corner of state.track.corners) {
     const entryProg = (((corner.entryS - state.track.startS) % L) + L) % L;
@@ -122,7 +140,7 @@ function checkCorners() {
 
 function checkBrakeZones() {
   const p = state.player;
-  const prog = progressOfCar(p);
+  const prog = offsetOf(p);
   const L = state.track.length;
   for (const zone of state.track.brakeZones) {
     const from = (((zone.from - state.track.startS) % L) + L) % L;
@@ -248,6 +266,7 @@ function frame(now) {
   if (!state.frozen) update(dt);
   else state.time += dt;
   draw();
+  window.__STORMBREAK_READY__ = true;
   endFrame(input);
   requestAnimationFrame(frame);
 }
@@ -271,10 +290,6 @@ canvas.addEventListener('click', (e) => {
 
 fitCanvas();
 window.addEventListener('resize', fitCanvas);
-applyShot(state, (next) => {
-  state = next;
-  layers.trackLayer = makeTrackLayer(state.track);
-});
 window.__STORMBREAK__ = {
   get state() { return state; },
   newRace: (car, track) => {
@@ -283,4 +298,14 @@ window.__STORMBREAK__ = {
     startCountdown();
   },
 };
-requestAnimationFrame(frame);
+// The painted sprites load first; only then do the backdrop, the track
+// layer and the staged screenshot state get built, so the first frame the
+// player or a screenshot ever sees already has the paintings in it.
+loadAssets().then(() => {
+  layers = { backdrop: makeBackdrop(), trackLayer: makeTrackLayer(state.track) };
+  applyShot(state, (next) => {
+    state = next;
+    layers.trackLayer = makeTrackLayer(state.track);
+  });
+  requestAnimationFrame(frame);
+});

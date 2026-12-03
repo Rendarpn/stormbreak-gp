@@ -14,16 +14,19 @@ export const CARS = {
   COMET: {
     name: 'COMET', topKmh: 212, accel: 62, grip: 0.86, handling: 0.92,
     body: '#c98a2e', bodyDark: '#7a5316', bodyLight: '#e8b25e', wing: '#8a5f1c',
+    drawLen: 80, drawWid: 27,
     desc: 'Long low silhouette, fastest on the straights, loosest in the wet',
   },
   FALCON: {
     name: 'FALCON', topKmh: 200, accel: 58, grip: 1.0, handling: 1.0,
     body: '#a33327', bodyDark: '#5f1d15', bodyLight: '#d25a44', wing: '#6e211a',
+    drawLen: 72, drawWid: 31,
     desc: 'Mid silhouette with a rear wing, the balanced all-rounder',
   },
   BADGER: {
     name: 'BADGER', topKmh: 188, accel: 54, grip: 1.18, handling: 1.12,
     body: '#2e7f7a', bodyDark: '#174844', bodyLight: '#5fb3a8', wing: '#1d5753',
+    drawLen: 64, drawWid: 31,
     desc: 'Compact tall silhouette, slowest outright, strongest grip',
   },
 };

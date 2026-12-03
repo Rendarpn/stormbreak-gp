@@ -33,6 +33,7 @@ export function makeCar(track, spec, startS, gridSlot) {
     brakedInZone: false,
     zoneEntrySpeed: null,
     skid: [],
+    smoke: [],
   };
 }
 
@@ -78,7 +79,9 @@ export function stepPlayer(track, car, input, dt, weatherGrip, now) {
     car.speed -= (car.speed - limit) * 0.9 * dt;
     const pos = carPosition(track, car);
     car.skid.push({ x: pos.x, y: pos.y, a: 0.5, t: now });
+    car.smoke.push({ x: pos.x, y: pos.y, r: 9 + Math.random() * 6, a: 0.5 });
     if (car.skid.length > 90) car.skid.shift();
+    if (car.smoke.length > 40) car.smoke.shift();
   } else {
     car.sliding = false;
   }
@@ -89,6 +92,8 @@ export function stepPlayer(track, car, input, dt, weatherGrip, now) {
 
   car.s = wrapDist(track, car.s + car.speed * dt);
   for (const s of car.skid) s.a *= (1 - dt * 0.12);
+  for (const p of car.smoke) { p.a *= (1 - dt * 0.9); p.r += dt * 22; }
+  car.smoke = car.smoke.filter((p) => p.a > 0.02);
   return car;
 }
 

@@ -5,6 +5,7 @@
 
 import { formatTime, POINTS, SLIPSTREAM_BONUS_KMH } from './config.js';
 import { carKmh } from './car.js';
+import { pointAt } from './track.js';
 
 function panel(ctx, x, y, w, h) {
   ctx.save();
@@ -80,7 +81,7 @@ export function drawHud(ctx, state) {
     label(ctx, 'CHEVRONS MARK EVERY BRAKING ZONE', 30, 762, 13, 'rgba(200,208,205,0.85)');
   }
 
-  // Centre banners: perfect brake callout, big and brief.
+  // Centre banners: perfect brake callout, the biggest element on the frame.
   if (state.banner && time < state.banner.until) {
     const a = Math.min(1, (state.banner.until - time) * 1.5);
     ctx.save();
@@ -89,41 +90,70 @@ export function drawHud(ctx, state) {
     ctx.shadowColor = 'rgba(232,178,94,0.7)';
     ctx.shadowBlur = 18;
     ctx.fillStyle = '#e8b25e';
-    ctx.font = '700 44px system-ui, sans-serif';
-    ctx.fillText(state.banner.text, 640, 240);
+    ctx.font = '700 58px system-ui, sans-serif';
+    ctx.fillText(state.banner.text, 640, 232);
     ctx.shadowBlur = 0;
     ctx.fillStyle = 'rgba(232,230,223,0.95)';
-    ctx.font = '700 20px system-ui, sans-serif';
+    ctx.font = '700 26px system-ui, sans-serif';
     ctx.fillText(state.banner.sub || '', 640, 272);
     ctx.restore();
   }
 
-  // Countdown lights: three large lamps, then GO.
+  // Countdown lights: a gantry hung over the start line, where the grid
+  // of eight cars waits behind it — three large lamps in housings, then GO.
   if (state.phase === 'countdown') {
     const step = Math.floor(state.countdownT / 0.8);
+    const sp = pointAt(track, track.startS);
     ctx.save();
-    ctx.translate(640, 330);
+    ctx.translate(sp.x, sp.y);
+    ctx.rotate(sp.angle + Math.PI / 2);
+    // Gantry bar across the road, steel grey with a lit top edge. It runs
+    // well past the outer lamps so the gantry reads, not just the lamps.
+    ctx.fillStyle = 'rgba(56,64,68,0.95)';
+    ctx.beginPath();
+    ctx.roundRect(-132, -12, 264, 24, 8);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(200,210,215,0.7)';
+    ctx.fillRect(-132, -12, 264, 3);
     for (let i = 0; i < 3; i++) {
-      const lx = -84 + i * 84;
+      const lx = -62 + i * 62;
+      // Lamp housing, always visible, so all three lamps read even unlit.
+      ctx.fillStyle = 'rgba(12,16,18,0.95)';
+      ctx.beginPath();
+      ctx.arc(lx, 0, 30, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(210,130,95,0.55)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
       const lit = i <= step;
-      const grad = ctx.createRadialGradient(lx, 0, 2, lx, 0, 34);
+      const grad = ctx.createRadialGradient(lx, 0, 2, lx, 0, 26);
       if (lit) {
-        grad.addColorStop(0, 'rgba(255,120,90,0.95)');
-        grad.addColorStop(0.6, 'rgba(190,50,35,0.75)');
-        grad.addColorStop(1, 'rgba(120,20,10,0)');
+        grad.addColorStop(0, 'rgba(255,130,95,0.98)');
+        grad.addColorStop(0.6, 'rgba(200,55,35,0.9)');
+        grad.addColorStop(1, 'rgba(120,20,10,0.2)');
       } else {
-        grad.addColorStop(0, 'rgba(70,40,36,0.9)');
+        grad.addColorStop(0, 'rgba(96,52,44,0.95)');
+        grad.addColorStop(0.7, 'rgba(58,28,24,0.9)');
         grad.addColorStop(1, 'rgba(40,20,18,0.4)');
       }
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(lx, 0, 34, 0, Math.PI * 2);
+      ctx.arc(lx, 0, 26, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
+    // Count text on the empty road ahead of the line, on its own plate.
+    const tx = sp.x + sp.tx * 110;
+    const ty = sp.y + sp.ty * 110;
+    ctx.save();
+    ctx.fillStyle = 'rgba(8,12,14,0.72)';
+    ctx.beginPath();
+    ctx.roundRect(tx - 72, ty - 24, 144, 44, 10);
+    ctx.fill();
     ctx.fillStyle = 'rgba(232,230,223,0.95)';
-    ctx.font = '700 26px system-ui, sans-serif';
+    ctx.font = '700 28px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(state.countdownT < 2.4 ? '3  •  2  •  1' : 'READY', 0, 78);
+    ctx.fillText(state.countdownT < 2.4 ? '3  •  2  •  1' : 'READY', tx, ty + 10);
     ctx.restore();
   }
   if (state.phase === 'racing' && state.raceTime < 1.2) {
@@ -161,25 +191,56 @@ export function drawResults(ctx, state) {
   // Race numbers.
   panel(ctx, 660, 220, 440, 40 + 4 * 34);
   label(ctx, 'RACE TIME', 684, 252, 14, 'rgba(200,208,205,0.85)');
-  label(ctx, formatTime(state.raceTime), 684, 292, 30, '#e8e6df');
-  label(ctx, 'BEST LAP', 684, 336, 14, 'rgba(200,208,205,0.85)');
-  label(ctx, formatTime(state.player.bestLap), 684, 372, 30, '#e8b25e');
+  label(ctx, formatTime(state.raceTime), 684, 296, 36, '#e8e6df');
+  label(ctx, 'BEST LAP', 684, 340, 14, 'rgba(200,208,205,0.85)');
+  label(ctx, formatTime(state.player.bestLap), 684, 376, 36, '#e8b25e');
   const grades = state.player.grades.map((g) => g.grade).join('  •  ');
-  label(ctx, 'CORNER GRADES', 684, 416, 14, 'rgba(200,208,205,0.85)');
-  label(ctx, grades || '—', 684, 448, 26, '#e8e6df');
-  // Podium: top three, the winner raised highest.
+  label(ctx, 'CORNER GRADES', 684, 420, 14, 'rgba(200,208,205,0.85)');
+  label(ctx, grades || '—', 684, 452, 26, '#e8e6df');
+  // Podium: top three, the winner raised highest. Each block is a
+  // vertical gradient with a lit top edge and a soft reflection below,
+  // so the steps read as polished metal, not flat slabs.
   const top3 = results.slice(0, 3);
   const heights = [86, 62, 46];
   const xs = [640, 520, 760];
+  const podiumCols = [
+    ['#f0c268', '#8a5f1c'], // P1 amber
+    ['#c8ced2', '#5f6a6e'], // P2 silver
+    ['#c08a62', '#6e4a30'], // P3 bronze
+  ];
   top3.forEach((r, i) => {
     const order = [1, 0, 2][i]; // draw P2, P1, P3 left to right
     const t = top3[order];
     const h = heights[order];
     const x = xs[order];
-    ctx.fillStyle = order === 0 ? 'rgba(232,178,94,0.85)' : order === 1 ? 'rgba(160,170,175,0.7)' : 'rgba(150,110,80,0.7)';
+    const [top, bottom] = podiumCols[order];
+    const grad = ctx.createLinearGradient(0, 640 - h, 0, 640);
+    grad.addColorStop(0, top);
+    grad.addColorStop(0.55, top);
+    grad.addColorStop(1, bottom);
+    ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.roundRect(x - 52, 640 - h, 104, h, 6);
     ctx.fill();
+    // Lit top edge and a soft sheen down the face.
+    ctx.fillStyle = 'rgba(255,255,255,0.30)';
+    ctx.beginPath();
+    ctx.roundRect(x - 52, 640 - h, 104, 7, 6);
+    ctx.fill();
+    const sheen = ctx.createLinearGradient(x - 52, 0, x + 52, 0);
+    sheen.addColorStop(0, 'rgba(255,255,255,0)');
+    sheen.addColorStop(0.5, 'rgba(255,255,255,0.14)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sheen;
+    ctx.beginPath();
+    ctx.roundRect(x - 52, 640 - h, 104, h, 6);
+    ctx.fill();
+    // Reflection on the floor below the block.
+    const refl = ctx.createLinearGradient(0, 640, 0, 672);
+    refl.addColorStop(0, order === 0 ? 'rgba(232,178,94,0.30)' : order === 1 ? 'rgba(200,206,210,0.22)' : 'rgba(192,138,98,0.22)');
+    refl.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = refl;
+    ctx.fillRect(x - 52, 640, 104, 32);
     label(ctx, t.name, x, 640 - h - 34, 20, order === 0 ? '#e8b25e' : '#e8e6df', 'center');
     label(ctx, `P${t.place}`, x, 640 - h - 8, 13, 'rgba(200,208,205,0.85)', 'center');
   });

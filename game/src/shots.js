@@ -52,7 +52,7 @@ export function applyShot(state, replace) {
     state.player.lap = 2;
     state.lapStart = 38.4;
     setCarOnBridge(state, state.player, b.upperS, -8, 187);
-    setCarOnBridge(state, state.rivals[0], b.upperS + 95, 12, 189);
+    setCarOnBridge(state, state.rivals[0], b.upperS + 70, 12, 189);
     // The car passing underneath the bridge is a lap behind in progress,
     // so it stays behind the player in the tower while sharing the frame.
     setCarOnBridge(state, state.rivals[1], b.lowerS - 40, -14, 176);
@@ -100,6 +100,14 @@ export function applyShot(state, replace) {
     const p0 = carPosition(track, state.player);
     for (let i = 0; i < 14; i++) {
       state.player.skid.push({ x: p0.x - Math.cos(p0.angle) * (10 + i * 7), y: p0.y - Math.sin(p0.angle) * (10 + i * 7), a: 0.42 - i * 0.02, t: 0 });
+    }
+    // Drift smoke blooming behind the car as it scrubs speed.
+    for (let i = 0; i < 9; i++) {
+      state.player.smoke.push({
+        x: p0.x - Math.cos(p0.angle) * (16 + i * 12) + (Math.random() - 0.5) * 18,
+        y: p0.y - Math.sin(p0.angle) * (16 + i * 12) + (Math.random() - 0.5) * 18,
+        r: 16 + i * 4, a: 0.68 - i * 0.05,
+      });
     }
     state.weather.bandX = 120;
     state.ranking = computeRanking(state);
